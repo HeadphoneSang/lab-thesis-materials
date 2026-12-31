@@ -46,18 +46,25 @@ jobs:
           headers = {'Content-Type':'application/json'}
           if token:
               headers['Authorization'] = 'Bearer ' + token
+          stage = '检查地址'
           try:
               url = urlsplit(base)
               if url.scheme not in ('http','https') or not url.hostname or url.username or url.query or url.fragment:
                   raise ValueError()
               client = http.client.HTTPSConnection if url.scheme == 'https' else http.client.HTTPConnection
+              stage = '连接服务器'
               conn = client(url.hostname, url.port, timeout=15)
+              conn.connect()
+              conn.sock.settimeout(45)
+              stage = '发送请求'
               conn.request('POST', url.path.rstrip('/') + '/send_' + kind + '_msg', json.dumps(payload), headers)
+              stage = '等待响应头'
               res = conn.getresponse()
               if res.status != 200:
                   raise SystemExit(f'NapCat HTTP status {res.status}')
+              stage = '读取响应内容'
               body = json.loads(res.read(65536))
               if body.get('retcode') != 0 or body.get('status') != 'ok':
                   raise SystemExit('NapCat rejected the message. Check recipient and bot permissions.')
           except Exception as exc:
-              raise SystemExit('NapCat request failed: ' + type(exc).__name__) from None
+              raise SystemExit(f'NapCat {stage}失败 ({type(exc).__name__})') from None
