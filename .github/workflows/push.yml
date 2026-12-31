@@ -1,0 +1,11 @@
+name: Thesis branch push
+on:
+  push:
+    branches-ignore: [main]
+permissions: {}
+jobs:
+  signal:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Branch push received"
