@@ -6,6 +6,7 @@ permissions: {}
 jobs:
   signal:
     if: ${{ !github.event.deleted }}
+    timeout-minutes: 1
     runs-on: ubuntu-latest
     steps:
       - run: echo "Branch push received"
