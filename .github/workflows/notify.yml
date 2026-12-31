@@ -1,0 +1,63 @@
+name: NapCat notification
+on:
+  workflow_run:
+    workflows: ["Thesis branch push"]
+    types: [completed]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  notify:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch != 'main' &&
+        github.event.workflow_run.run_attempt == 1 &&
+        github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    environment: napcat
+    timeout-minutes: 2
+    steps:
+      - name: Send QQ notification
+        shell: python
+        env:
+          BASE: ${{ secrets.NAPCAT_URL }}
+          TOKEN: ${{ secrets.NAPCAT_TOKEN }}
+          TARGET: ${{ secrets.NAPCAT_TARGET }}
+        run: |
+          import json, os, http.client, re
+          from urllib.parse import urlsplit
+          base, token, target = (os.environ[k].strip() for k in ('BASE','TOKEN','TARGET'))
+          if not base or not target:
+              raise SystemExit('Configure NAPCAT_URL and NAPCAT_TARGET in the napcat environment.')
+          match = re.fullmatch(r'(group|private):([1-9][0-9]*)', target)
+          if not match:
+              raise SystemExit('Expected group:NUMBER or private:NUMBER')
+          kind, number = match.groups()
+          with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf8') as f:
+              run = json.load(f).get('workflow_run')
+          msg = '【论文材料】NapCat 通知测试成功'
+          if run:
+              link = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/commit/{run['head_sha']}"
+              msg = f"【论文材料更新】\n分支：{run['head_branch']}\n推送人：{run['actor']['login']}\n{link}"
+          payload = {'group_id' if kind == 'group' else 'user_id': int(number),
+                     'message': [{'type':'text','data':{'text':msg}}]}
+          headers = {'Content-Type':'application/json'}
+          if token:
+              headers['Authorization'] = 'Bearer ' + token
+          try:
+              url = urlsplit(base)
+              if url.scheme not in ('http','https') or not url.hostname or url.username or url.query or url.fragment:
+                  raise ValueError()
+              client = http.client.HTTPSConnection if url.scheme == 'https' else http.client.HTTPConnection
+              conn = client(url.hostname, url.port, timeout=15)
+              conn.request('POST', url.path.rstrip('/') + '/send_' + kind + '_msg', json.dumps(payload), headers)
+              res = conn.getresponse()
+              if res.status != 200:
+                  raise SystemExit(f'NapCat HTTP status {res.status}')
+              body = json.loads(res.read(65536))
+              if body.get('retcode') != 0 or body.get('status') != 'ok':
+                  raise SystemExit('NapCat rejected the message. Check recipient and bot permissions.')
+          except Exception as exc:
+              raise SystemExit('NapCat request failed: ' + type(exc).__name__) from None
